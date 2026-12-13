@@ -20,29 +20,23 @@ export class Editor {
   constructor({ onPlay, onBack }) {
     this.onPlay = onPlay; this.onBack = onBack;
     this.draft = { strokes: [], color: COLORS[2] };
+    try { for (const k of Object.keys(localStorage)) if (k.startsWith('droneshow.')) localStorage.removeItem(k); } catch (e) {}   // 以前の版が残したデータを消す
     $('backBtn').addEventListener('click', () => this.onBack());
     $('playBtn').addEventListener('click', () => { if (this.st.items.length) this.onPlay(this.st.items, this.st.music); });
   }
 
   open(level) {
     this.level = level; this.cfg = LEVELS[level];
-    this.st = this.loadState(level);
+    this.st = { items: [], music: 'wakuwaku' };
+    this.draft = { strokes: [], color: COLORS[2] };
     this.tab = this.cfg.tabs[0];
     this.sel = -1;
     $('levelName').textContent = this.cfg.name;
     this.render();
   }
 
-  // ---------- 保存 ----------
-  key() { return 'droneshow.v1.' + this.level; }
-  loadState(level) {
-    try {
-      const s = JSON.parse(localStorage.getItem('droneshow.v1.' + level));
-      if (s && Array.isArray(s.items)) return { items: s.items.slice(0, LEVELS[level].max), music: s.music || 'wakuwaku' };
-    } catch (e) {}
-    return { items: [], music: 'wakuwaku' };
-  }
-  save() { try { localStorage.setItem(this.key(), JSON.stringify(this.st)); } catch (e) {} }
+  // ---------- 保存はしない（新しく始めるときは、前のデータが残らない） ----------
+  save() {}
 
   // ---------- 表示 ----------
   render() {

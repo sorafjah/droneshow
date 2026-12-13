@@ -6,7 +6,7 @@ import { TIMING } from './show-data.js';
 export const N = 1000;                 // ドローンの数（固定）
 const CENTER = new THREE.Vector3(0, 55, 0);
 const TILT_C = Math.cos(0.36), TILT_S = Math.sin(0.36);   // 見上げても正面が見えるように手前へかたむける
-const LINES = 25, PER = N / LINES, GAP = 4.4, HEAD0 = 90, REACH = 110;
+const LINES = 25, PER = N / LINES, GAP = 4.4, X0 = 95, SPEED = 42, BRAKE = 3.0;   // 列：本数・1本の数・間隔・出発位置・速さ・ブレーキにかける秒数
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -26,7 +26,7 @@ export class Player {
     this.camera = new THREE.PerspectiveCamera(50, 1, 1, 4000);
     this.buildWorld();
     this.buildDrones();
-    this.buildLines();
+    this.lines = [];
     window.addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -60,7 +60,7 @@ export class Player {
     this.pos = f3(); this.col = f3(); this.bright = f1();
     this.fromCol = f3(); this.fromBright = f1();
     this.P0 = f3(); this.T0 = f3(); this.A0 = f3(); this.P1 = f3(); this.T1 = f3(); this.A1 = f3();   // なめらかな道すじ（出発・到着の位置・速さ・加速）
-    this.td = f1(); this.dur = f1();                                    // 出発する時刻・かかる時間
+    this.td = f1(); this.te = f1();                                     // 列を離れる時刻・形に着く時刻
     this.phase = f1(); this.rnd = f1();
     const rng = mulberry32(17);
     for (let i = 0; i < N; i++) { this.phase[i] = rng() * Math.PI * 2; this.rnd[i] = rng(); }
@@ -98,21 +98,44 @@ export class Player {
     this.scene.add(pts);
   }
 
-  // 列になって飛んでくる：左右から、高さのちがう列が、ゆっくり止まりながら到着する
-  buildLines() {
-    const rng = mulberry32(23);
-    const ys = Array.from({ length: LINES }, (_, l) => 22 + (l / (LINES - 1)) * 70);
-    for (let i = ys.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [ys[i], ys[j]] = [ys[j], ys[i]]; }
-    this.lines = ys.map((y, l) => ({ side: l % 2 ? -1 : 1, y, z: -24 + rng() * 48, delay: l * 0.08, ph: rng() * 6 }));
-  }
+  // 列になって飛んでくる：左右から、一定の速さで進み、1機ずつ行き先の手前で減速して形に入る（止まらない）
   streamPos(i, t, out) {
     const L = this.lines[Math.floor(i / PER)], k = i % PER;
-    const s = Math.min(1, Math.max(0, (t - L.delay) / (TIMING.launch - L.delay)));
-    const f = 1 - (1 - s) * (1 - s);                      // 最後は速さがゼロになる
-    const x = -L.side * HEAD0 + L.side * REACH * f - L.side * k * GAP;
+    const x = -L.side * (X0 + k * GAP) + L.side * SPEED * Math.max(0, t - L.delay);
     out[0] = x;
-    out[1] = L.y + Math.sin(x * 0.045 + L.ph) * 5 + (this.rnd[i] - 0.5) * 1.6;
-    out[2] = L.z + Math.cos(x * 0.03 + L.ph) * 4;
+    out[1] = L.y + Math.sin(x * 0.045 + L.ph) * 2.5 + (this.rnd[i] - 0.5) * 1;
+    out[2] = L.z + Math.cos(x * 0.03 + L.ph) * 3;
+  }
+
+  // 最初の形に合わせて、列の割り当てと「どこで減速を始めるか」を決める
+  // 形を下から40機ずつの「段」に分け、1本の列が1段になる。段の中は、先頭が進行方向のいちばん先へ。
+  planStream(sc) {
+    sc.t0 = 0;
+    const o = [0, 0, 0], tg = new Float32Array(N * 3);
+    for (let j = 0; j < N; j++) { this.motionPos(sc, j, 0, o); tg.set(o, j * 3); }
+    const idx = Array.from({ length: N }, (_, j) => j).sort((a, b) => tg[a * 3 + 1] - tg[b * 3 + 1]);
+    const rows = []; let maxAbs = 1;
+    for (let r = 0; r < LINES; r++) {
+      const ch = idx.slice(r * PER, (r + 1) * PER).sort((a, b) => tg[a * 3] - tg[b * 3]);
+      let ym = 0; for (const j of ch) ym += tg[j * 3 + 1];
+      ch.ym = ym / PER; maxAbs = Math.max(maxAbs, Math.abs(ch.ym - CENTER.y));
+      rows.push(ch);
+    }
+    const scale = Math.min(1.7, 36 / maxAbs);                   // 列どうしの上下の間隔を少し広げる
+    const rng = mulberry32(23);
+    this.lines = rows.map((ch, r) => ({ side: r % 2 ? -1 : 1, y: Math.max(12, CENTER.y + (ch.ym - CENTER.y) * scale), z: -22 + rng() * 44, delay: r * 0.05, ph: rng() * 6 }));
+    const map = new Int32Array(N), td = new Float32Array(N), dB = 0.55 * SPEED * BRAKE;   // ブレーキを始める手前の距離
+    let end = 0;
+    rows.forEach((ch, r) => {
+      const L = this.lines[r];
+      for (let k = 0; k < PER; k++) {
+        const i = r * PER + k, j = L.side > 0 ? ch[PER - 1 - k] : ch[k];
+        map[i] = j;
+        td[i] = L.delay + (L.side * (tg[j * 3] - CENTER.x) - dB + X0 + k * GAP) / SPEED;
+        end = Math.max(end, td[i] + BRAKE);
+      }
+    });
+    return { map, td, dur: end + 0.3 };
   }
 
   resize() {
@@ -136,10 +159,10 @@ export class Player {
   // ---------- ショーの準備 ----------
   load(show) {
     const scenes = show.scenes.map((s) => ({ ...s, pts: makeShape(s.shape, N) }));
+    this.plan = this.planStream(scenes[0]);
     const segs = []; let t = 0;
-    segs.push({ type: 'launch', start: 0, dur: TIMING.launch }); t = TIMING.launch;
     scenes.forEach((s, k) => {
-      const d = k === 0 ? TIMING.firstEnter : TIMING.enter;
+      const d = k === 0 ? this.plan.dur : TIMING.enter;
       segs.push({ type: 'enter', k, start: t, dur: d, style: s.enter }); t += d;
       segs.push({ type: 'hold', k, start: t, dur: s.hold }); t += s.hold;
     });
@@ -150,6 +173,7 @@ export class Player {
   start() {
     this.time = 0; this.seg = null; this.cur = null; this.segRng = mulberry32(5);
     this.state = 'playing';
+    for (let i = 0; i < N; i++) { this.col[i * 3] = 1; this.col[i * 3 + 1] = 0.95; this.col[i * 3 + 2] = 0.85; this.bright[i] = 1; }
     this.music.start(this.show.music);
     this.update(0);
   }
@@ -187,18 +211,19 @@ export class Player {
   // ---------- 形になってからの動き ----------
   motionPos(sc, idx, tm, out) {
     const p = sc.pts.pos;
+    tm = Math.max(0, tm);
     let x = p[idx * 3], y = p[idx * 3 + 1], z = p[idx * 3 + 2], b = 1;
     const rotY = (a) => { const c = Math.cos(a), s = Math.sin(a); const nx = x * c + z * s; z = -x * s + z * c; x = nx; };
     const rotZ = (a) => { const c = Math.cos(a), s = Math.sin(a); const nx = x * c - y * s; y = x * s + y * c; x = nx; };
     const ramp = Math.min(1, tm / 3);   // 動きは少しずつ始める
     switch (sc.motion) {
-      case 'spin': rotY(tm * 0.5); break;
+      case 'spin': rotY(0.5 * (tm + 1.5 * (Math.exp(-tm / 1.5) - 1))); break;   // 回りはじめはゆっくり
       case 'swing': rotY(Math.sin(tm * 0.8) * 0.5 * ramp); break;
       case 'bank': rotZ(Math.sin(tm * 0.9) * 0.22 * ramp); rotY(Math.sin(tm * 0.45) * 0.9 * ramp); y += Math.sin(tm * 0.9) * 2 * ramp; break;
       case 'swim': z += Math.sin(tm * 3 - x * 0.15) * (x < 0 ? -x * 0.08 : 0) * ramp; rotY(Math.sin(tm * 0.6) * 0.45 * ramp); break;
       case 'beat': { // ゆっくり2拍に1回
         const ph = ((tm + (sc.t0 || 0)) / this.music.spb / 2) % 1;   // ショー開始からの時間だけで決める（先の位置を前もって計算しても、ずれない）
-        const pulse = ph < 0.18 ? smooth(0, 0.18, ph) : Math.exp(-(ph - 0.18) * 3.2);
+        const pulse = (ph < 0.18 ? smooth(0, 0.18, ph) : Math.exp(-3.2 * (ph - 0.18) ** 2 / (ph - 0.18 + 0.12))) - 0.1013 * ph;   // 周期の終わりでちょうど0にもどる
         const k = 1 + 0.06 * pulse * ramp; x *= k; y *= k; z *= k; b = 0.88 + 0.12 * pulse; break;
       }
       case 'wave': { const w = Math.sin(x * 0.09 - tm * 3); y += w * 2.2 * ramp; z += Math.cos(x * 0.07 - tm * 2) * 2 * ramp; b = 1 - 0.28 * ramp * (0.5 - 0.5 * w); break; }
@@ -232,39 +257,46 @@ export class Player {
     if (seg.type === 'finale') { this.music.fadeOut(TIMING.finale - 1); return; }
     if (seg.type !== 'enter') return;
 
-    const prev = this.cur;
-    const sc = this.show.scenes[seg.k];
-    sc.t0 = seg.start;
-    const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => this.streamPos(i, t, o);
-    const o = [0, 0, 0], from = new Float32Array(N * 3), tgt = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { oldFn(i, seg.start, o); from.set(o, i * 3); }
-    for (let j = 0; j < N; j++) { this.motionPos(sc, j, 0, o); tgt.set(o, j * 3); }
-    const map = this.assign(from, tgt, this.segRng);
-    const cur = { sc, map, t0: seg.start };
-    this.cur = cur; this.oldFn = oldFn;
-    const newFn = (i, t, o2) => this.placeIn(sc, map, seg.start, i, t, o2);
-
-    // 出発の順番：列は全員いっせいに。ほかは、まとまりのある順番（下から／左から／まん中から）
-    const style = seg.style, lag = style === 'stream' ? 0 : 0.3;
-    const key = new Float32Array(N); let mn = 1e9, mx = -1e9;
-    for (let i = 0; i < N; i++) {
-      const x = from[i * 3] - CENTER.x, y = from[i * 3 + 1] - CENTER.y, z = from[i * 3 + 2] - CENTER.z;
-      key[i] = style === 'wind' ? x : style === 'spiral' ? Math.hypot(x, z) : y;
-      mn = Math.min(mn, key[i]); mx = Math.max(mx, key[i]);
-    }
-    const h = 0.03, A = [0, 0, 0], B = [0, 0, 0], C = [0, 0, 0];
+    const prev = this.cur, sc = this.show.scenes[seg.k], stream = seg.style === 'stream';
     const tEnd = seg.start + seg.dur;
+    const t0 = stream ? tEnd : seg.start;          // 形の動きが始まる時刻（列のときは、全員そろってから）
+    sc.t0 = t0;
+    const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => this.streamPos(i, t, o);
+    const o = [0, 0, 0];
+    let map;
+    if (stream) {
+      map = this.plan.map;
+      for (let i = 0; i < N; i++) { this.td[i] = this.plan.td[i]; this.te[i] = this.plan.td[i] + BRAKE; }
+    } else {
+      const from = new Float32Array(N * 3), tgt = new Float32Array(N * 3);
+      for (let i = 0; i < N; i++) { oldFn(i, seg.start, o); from.set(o, i * 3); }
+      for (let j = 0; j < N; j++) { this.motionPos(sc, j, 0, o); tgt.set(o, j * 3); }
+      map = this.assign(from, tgt, this.segRng);
+      // 出発の順番：まとまりのある順番（下から／左から／まん中から）
+      const key = new Float32Array(N); let mn = 1e9, mx = -1e9;
+      for (let i = 0; i < N; i++) {
+        const x = from[i * 3] - CENTER.x, y = from[i * 3 + 1] - CENTER.y, z = from[i * 3 + 2] - CENTER.z;
+        key[i] = seg.style === 'wind' ? x : seg.style === 'spiral' ? Math.hypot(x, z) : y;
+        mn = Math.min(mn, key[i]); mx = Math.max(mx, key[i]);
+      }
+      for (let i = 0; i < N; i++) {
+        const c = 0.8 * ((key[i] - mn) / (mx - mn + 1e-6)) + 0.2 * this.segRng();
+        this.td[i] = seg.start + 0.3 * seg.dur * c; this.te[i] = tEnd;
+      }
+    }
+    this.cur = { sc, map, t0 }; this.oldFn = oldFn;
+    const newFn = (i, t, o2) => this.placeIn(sc, map, t0, i, t, o2);
+
+    const h = 0.03, A = [0, 0, 0], B = [0, 0, 0], C = [0, 0, 0];
     for (let i = 0; i < N; i++) {
-      const c = lag ? 0.8 * ((key[i] - mn) / (mx - mn + 1e-6)) + 0.2 * this.segRng() : 0;
-      const td = seg.start + lag * seg.dur * c, D = tEnd - td, i3 = i * 3;
-      this.td[i] = td; this.dur[i] = D;
+      const td = this.td[i], te = this.te[i], D = te - td, i3 = i * 3;
       oldFn(i, td, A); oldFn(i, td - h, B); oldFn(i, td + h, C);
       for (let a = 0; a < 3; a++) {
         this.P0[i3 + a] = A[a];
         this.T0[i3 + a] = ((C[a] - B[a]) / (2 * h)) * D;
         this.A0[i3 + a] = ((C[a] - 2 * A[a] + B[a]) / (h * h)) * D * D;
       }
-      newFn(i, tEnd, A); newFn(i, tEnd - h, B); newFn(i, tEnd + h, C);
+      newFn(i, te, A); newFn(i, te - h, B); newFn(i, te + h, C);
       for (let a = 0; a < 3; a++) {
         this.P1[i3 + a] = A[a];
         this.T1[i3 + a] = ((C[a] - B[a]) / (2 * h)) * D;
@@ -272,7 +304,7 @@ export class Player {
       }
       // 速さ・加速が大きすぎて道すじが大きくふくらまないように、おさえる
       const dist = Math.hypot(this.P1[i3] - this.P0[i3], this.P1[i3 + 1] - this.P0[i3 + 1], this.P1[i3 + 2] - this.P0[i3 + 2]);
-      for (const [T, lim] of [[this.T0, dist + 10], [this.T1, dist + 10], [this.A0, 2 * dist + 20], [this.A1, 2 * dist + 20]]) {
+      for (const [T, lim] of [[this.T0, 2 * dist + 10], [this.T1, 2 * dist + 10], [this.A0, 3 * dist + 20], [this.A1, 3 * dist + 20]]) {
         const len = Math.hypot(T[i3], T[i3 + 1], T[i3 + 2]);
         if (len > lim) { const k = lim / len; T[i3] *= k; T[i3 + 1] *= k; T[i3 + 2] *= k; }
       }
@@ -287,18 +319,20 @@ export class Player {
     const { pos, col, bright, phase, rnd } = this;
     const tl = t - seg.start, o = [0, 0, 0];
 
-    if (seg.type === 'launch') {
-      for (let i = 0; i < N; i++) {
-        this.streamPos(i, t, o); pos.set(o, i * 3);
-        col[i * 3] = 1; col[i * 3 + 1] = 0.95; col[i * 3 + 2] = 0.85; bright[i] = 1;
-      }
-    } else if (seg.type === 'enter') {
-      const { sc, map } = this.cur, tc = sc.pts.col, { P0, T0, A0, P1, T1, A1, td, dur, fromCol, fromBright } = this;
+    if (seg.type === 'enter') {
+      const { sc, map, t0 } = this.cur, tc = sc.pts.col, { P0, T0, A0, P1, T1, A1, td, te, fromCol, fromBright } = this;
       for (let i = 0; i < N; i++) {
         const j = map[i], i3 = i * 3;
         if (t < td[i]) { this.oldFn(i, t, o); pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2]; continue; }  // まだ出発前：前の動きをつづける
-        const b = this.motionPos(sc, j, t - seg.start, o) * (0.93 + 0.07 * Math.sin(t * 3 + phase[i]));
-        const u = Math.min(1, (t - td[i]) / dur[i]), u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u;
+        const tw = 0.93 + 0.07 * Math.sin(t * 3 + phase[i]);
+        if (t >= te[i]) {                                // もう着いた：形の中の動きに合流
+          const b = this.placeIn(sc, map, t0, i, t, o);
+          pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2];
+          col[i3] = tc[j * 3]; col[i3 + 1] = tc[j * 3 + 1]; col[i3 + 2] = tc[j * 3 + 2]; bright[i] = b * tw;
+          continue;
+        }
+        const b = this.motionPos(sc, j, t - t0, o) * tw;
+        const u = (t - td[i]) / (te[i] - td[i]), u2 = u * u, u3 = u2 * u, u4 = u3 * u, u5 = u4 * u;
         // 5次のエルミート：位置・速さ・加速が、出発と到着でぴったりつながる
         const h0 = 1 - 10 * u3 + 15 * u4 - 6 * u5, h1 = u - 6 * u3 + 8 * u4 - 3 * u5, h2 = 0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5;
         const g0 = 10 * u3 - 15 * u4 + 6 * u5, g1 = -4 * u3 + 7 * u4 - 3 * u5, g2 = 0.5 * u3 - u4 + 0.5 * u5;
