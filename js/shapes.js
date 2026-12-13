@@ -15,12 +15,12 @@ const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[
 
 // ---------- 候補点からN個をなるべく均等に選ぶ ----------
 function farthestPick(cand, ccol, M, N, rng) {
-  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), src = new Int32Array(N);
   const minD = new Float32Array(M).fill(Infinity);
   let cur = Math.floor(rng() * M);
   for (let k = 0; k < N; k++) {
     const cx = cand[cur * 3], cy = cand[cur * 3 + 1], cz = cand[cur * 3 + 2];
-    pos[k * 3] = cx; pos[k * 3 + 1] = cy; pos[k * 3 + 2] = cz;
+    pos[k * 3] = cx; pos[k * 3 + 1] = cy; pos[k * 3 + 2] = cz; src[k] = cur;
     col[k * 3] = ccol[cur * 3]; col[k * 3 + 1] = ccol[cur * 3 + 1]; col[k * 3 + 2] = ccol[cur * 3 + 2];
     let best = -1, bi = 0;
     for (let i = 0; i < M; i++) {
@@ -31,7 +31,7 @@ function farthestPick(cand, ccol, M, N, rng) {
     }
     cur = bi;
   }
-  return { pos, col };
+  return { pos, col, src };
 }
 
 function bounds(pos) {
@@ -164,16 +164,18 @@ function fromParts(parts, N, size, seed) {
   const rng = mulberry32(seed);
   const M = N * 7;
   const total = parts.reduce((s, p) => s + p.area * p.weight, 0);
-  const cand = new Float32Array(M * 3), ccol = new Float32Array(M * 3);
+  const cand = new Float32Array(M * 3), ccol = new Float32Array(M * 3), cst = new Uint8Array(M);
   for (let i = 0; i < M; i++) {
     let r = rng() * total, p = parts[parts.length - 1];
     for (const q of parts) { r -= q.area * q.weight; if (r <= 0) { p = q; break; } }
     const s = p.sample(rng);
     cand[i * 3] = s[0]; cand[i * 3 + 1] = s[1]; cand[i * 3 + 2] = s[2];
     ccol[i * 3] = s[3]; ccol[i * 3 + 1] = s[4]; ccol[i * 3 + 2] = s[5];
+    if (p.still) cst[i] = 1;
   }
   const out = farthestPick(cand, ccol, M, N, rng);
   normalize(out.pos, size);
+  if (parts.some((p) => p.still)) { out.still = new Uint8Array(N); for (let k = 0; k < N; k++) out.still[k] = cst[out.src[k]]; }
   return out;
 }
 
@@ -456,6 +458,47 @@ function makeDrawing(strokes, N) {
 }
 
 const cache = new Map();
+// ---------- 部品の組み合わせで作る形（「文章でお願い」版で、Claude が組み立てる） ----------
+// { kind:'parts', size:60, turn:[roll,pitch,yaw](度), parts:[
+//   { type:'box',  at:[x,y,z], size:[w,h,d], color:'#ff0000', still:false },
+//   { type:'ball', at:[x,y,z], size:[rx,ry,rz] },          … 球・だ円体
+//   { type:'cyl',  at:[x,y,z], size:[r,h], axis:'x'|'y'|'z' } … 円柱
+//   { type:'cone', at:[x,y,z], size:[r,h], dir:1|-1 }      … とんがり（atは底の中心）
+//   { type:'tri',  pts:[[x,y,z],[x,y,z],[x,y,z]] }          … 三角の板
+// ]}  still:true の部品は、道すじの動きについて行かない（線路・地面など）
+const num = (v, d = 0, lo = -200, hi = 200) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+function parseColor(c) {
+  if (typeof c !== 'string') return [1, 1, 1];
+  let h = c.trim().replace('#', '');
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map((x) => x + x).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return [1, 1, 1];
+  const v = mix(hex(parseInt(h, 16)), [1, 1, 1], 0.12);      // 暗すぎる色は少し明るく（夜空で見えるように）
+  const m = Math.max(...v); return m < 0.35 ? v.map((x) => x + (0.35 - m)) : v;
+}
+function makeParts(spec, N) {
+  const list = Array.isArray(spec.parts) ? spec.parts.slice(0, 60) : [];
+  let parts = [];
+  for (const q of list) {
+    if (!q || typeof q !== 'object') continue;
+    const at = Array.isArray(q.at) ? q.at : [0, 0, 0], sz = Array.isArray(q.size) ? q.size : [];
+    const x = num(at[0]), y = num(at[1]), z = num(at[2]), col = parseColor(q.color);
+    let ps = [];
+    if (q.type === 'box') ps = box(x, y, z, num(sz[0], 4, 0.3), num(sz[1], 4, 0.3), num(sz[2], 4, 0.3), col);
+    else if (q.type === 'ball') { const r = num(sz[0], 3, 0.3); ps = ellipsoid(x, y, z, r, num(sz[1], r, 0.3), num(sz[2], r, 0.3), col); }
+    else if (q.type === 'cyl') ps = cylinder(x, y, z, num(sz[0], 2, 0.2), num(sz[1], 6, 0.3), ['x', 'y', 'z'].includes(q.axis) ? q.axis : 'y', col, { caps: true });
+    else if (q.type === 'cone') ps = cone(x, y, z, num(sz[0], 3, 0.3), num(sz[1], 5, 0.3), col, q.dir === -1 ? -1 : 1);
+    else if (q.type === 'tri' && Array.isArray(q.pts) && q.pts.length === 3) { const P = q.pts.map((p) => [num(p && p[0]), num(p && p[1]), num(p && p[2])]); ps = tri(P[0], P[1], P[2], col, 1.5); }
+    if (q.still) ps.forEach((p) => { p.still = true; });
+    parts.push(...ps.filter((p) => p.area > 0));
+  }
+  if (!parts.length) return null;
+  if (Array.isArray(spec.turn)) {
+    const d = Math.PI / 180, still = new Set(parts.filter((p) => p.still));
+    parts = turn(parts, num(spec.turn[0]) * d, num(spec.turn[1]) * d, num(spec.turn[2]) * d).map((p, i) => (still.has(parts[i]) ? { ...p, still: true } : p));
+  }
+  return fromParts(parts, N, num(spec.size, 60, 25, 95), 41);
+}
+
 export function makeShape(shape, N) {
   const key = JSON.stringify(shape) + N;
   if (cache.has(key)) return cache.get(key);
@@ -463,6 +506,7 @@ export function makeShape(shape, N) {
   if (shape.kind === 'stamp') out = (STAMP_DEFS[shape.id] || STAMP_DEFS.heart).make(N);
   else if (shape.kind === 'text') out = makeText(shape.text || '？', N);
   else if (shape.kind === 'draw') out = makeDrawing(shape.strokes || [], N);
+  else if (shape.kind === 'parts') out = makeParts(shape, N);
   if (!out) out = STAMP_DEFS.heart.make(N);
   cache.set(key, out);
   return out;
@@ -471,5 +515,6 @@ export function makeShape(shape, N) {
 export function defaultMotion(shape) {
   if (shape.kind === 'stamp') return (STAMP_DEFS[shape.id] || {}).motion || 'spin';
   if (shape.kind === 'text') return 'wave';
+  if (shape.kind === 'parts') return 'none';
   return 'swing';
 }

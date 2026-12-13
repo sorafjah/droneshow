@@ -216,7 +216,7 @@ export class Player {
     const rotY = (a) => { const c = Math.cos(a), s = Math.sin(a); const nx = x * c + z * s; z = -x * s + z * c; x = nx; };
     const rotZ = (a) => { const c = Math.cos(a), s = Math.sin(a); const nx = x * c - y * s; y = x * s + y * c; x = nx; };
     const ramp = Math.min(1, tm / 3);   // 動きは少しずつ始める
-    switch (sc.motion) {
+    switch (typeof sc.motion === 'string' ? sc.motion : (sc.motion && sc.motion.preset) || 'none') {
       case 'spin': rotY(0.5 * (tm + 1.5 * (Math.exp(-tm / 1.5) - 1))); break;   // 回りはじめはゆっくり
       case 'swing': rotY(Math.sin(tm * 0.8) * 0.5 * ramp); break;
       case 'bank': rotZ(Math.sin(tm * 0.9) * 0.22 * ramp); rotY(Math.sin(tm * 0.45) * 0.35 * ramp); y += Math.sin(tm * 0.9) * 2 * ramp; break;
@@ -228,10 +228,39 @@ export class Player {
       }
       case 'wave': { const w = Math.sin(x * 0.09 - tm * 3); y += w * 2.2 * ramp; z += Math.cos(x * 0.07 - tm * 2) * 2 * ramp; b = 1 - 0.28 * ramp * (0.5 - 0.5 * w); break; }
     }
+    // 道すじ（時間にそって 位置・向き・大きさ・明るさが変わる）
+    if (sc.motion && sc.motion.path && !(sc.pts.still && sc.pts.still[idx])) {
+      const k = this.pathAt(sc, tm);
+      x *= k.s; y *= k.s; z *= k.s;
+      let c = Math.cos(k.rz), s = Math.sin(k.rz); [x, y] = [x * c - y * s, x * s + y * c];   // 機首の上げ下げ
+      c = Math.cos(k.rx); s = Math.sin(k.rx); [y, z] = [y * c - z * s, y * s + z * c];          // 横だおし
+      c = Math.cos(k.ry); s = Math.sin(k.ry); [x, z] = [x * c + z * s, -x * s + z * c];         // 向き
+      x += k.x; y += k.y; z += k.z; b *= k.b;
+    }
     // 下から見上げるので、少し手前にかたむけて正面が見えるようにする
     const ty = y * TILT_C - z * TILT_S, tz = y * TILT_S + z * TILT_C;
     out[0] = x + CENTER.x; out[1] = ty + CENTER.y; out[2] = tz + CENTER.z;
     return b;
+  }
+
+  // 道すじのその時刻の値（なめらかな曲線でつなぐ）。キーの t は「形になっている時間」の 0〜1
+  pathAt(sc, tm) {
+    if (sc._pk === tm) return sc._pv;
+    if (!sc._keys) {
+      const d = Math.PI / 180, n = (v, def) => (Number.isFinite(+v) ? +v : def);
+      sc._keys = sc.motion.path.map((q) => ({ t: n(q.t, 0), x: n(q.x, 0), y: n(q.y, 0), z: n(q.z, 0), rx: n(q.rx, 0) * d, ry: n(q.ry, 0) * d, rz: n(q.rz, 0) * d, s: n(q.s, 1), b: n(q.b, 1) })).sort((a, b) => a.t - b.t);
+    }
+    const K = sc._keys, len = Math.max(0.5, sc.hold || 5);
+    const u = Math.min(1, Math.max(0, (tm - (sc.lead || 0)) / len));
+    let i = 0; while (i < K.length - 2 && u > K[i + 1].t) i++;
+    const a = K[Math.max(0, i - 1)], p = K[i], q = K[Math.min(K.length - 1, i + 1)], r = K[Math.min(K.length - 1, i + 2)];
+    const f = K.length < 2 || q.t <= p.t ? 0 : Math.min(1, Math.max(0, (u - p.t) / (q.t - p.t)));
+    const f2 = f * f, f3 = f2 * f, v = {};
+    for (const key of ['x', 'y', 'z', 'rx', 'ry', 'rz', 's', 'b'])
+      v[key] = 0.5 * (2 * p[key] + (q[key] - a[key]) * f + (2 * a[key] - 5 * p[key] + 4 * q[key] - r[key]) * f2 + (3 * p[key] - a[key] - 3 * q[key] + r[key]) * f3);
+    v.s = Math.max(0.05, v.s); v.b = Math.min(1.2, Math.max(0, v.b));
+    sc._pk = tm; sc._pv = v;
+    return v;
   }
 
   // 空中でふわふわ浮いている感じ（1機ずつ少しゆれる＋全体もゆっくり上下）
@@ -260,7 +289,7 @@ export class Player {
     const prev = this.cur, sc = this.show.scenes[seg.k], stream = seg.style === 'stream';
     const tEnd = seg.start + seg.dur;
     const t0 = stream ? tEnd : seg.start;          // 形の動きが始まる時刻（列のときは、全員そろってから）
-    sc.t0 = t0;
+    sc.t0 = t0; sc.lead = stream ? 0 : seg.dur;
     const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => this.streamPos(i, t, o);
     const o = [0, 0, 0];
     let map;
