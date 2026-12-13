@@ -34,7 +34,7 @@ export const LENS = [
   { id: 'long', label: 'ながい', mul: 1.5 },
 ];
 
-export const TIMING = { launch: 5.2, firstEnter: 4.6, enter: 3.2, finale: 7 };
+export const TIMING = { launch: 3.6, firstEnter: 5.4, enter: 3.4, finale: 6 };
 
 // 編集した内容から、再生用のデータを作る
 export function toShow(items, music) {
@@ -50,7 +50,7 @@ export function toShow(items, music) {
   const target = Math.min(60, Math.max(30, 16 + 8 * n));
   const fixed = TIMING.launch + TIMING.firstEnter + TIMING.enter * (n - 1) + TIMING.finale;
   const mulSum = scenes.reduce((s, x) => s + x.mul, 0) || 1;
-  const per = Math.min(15, Math.max(3.5, (target - fixed) / mulSum));
+  const per = Math.min(15, Math.max(3, (target - fixed) / mulSum));
   scenes.forEach((s) => { s.hold = Math.max(2.5, per * s.mul); });
   const m = music && music !== 'random' ? music : MUSIC[Math.floor(Math.random() * MUSIC.length)].id;
   return { version: 1, music: m, scenes };

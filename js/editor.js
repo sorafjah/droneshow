@@ -98,7 +98,7 @@ export class Editor {
     } else if (this.tab === 'text') {
       const box = el('div', 'textBox');
       const inp = el('input'); inp.type = 'text'; inp.maxLength = 8; inp.placeholder = 'ここに もじ'; inp.enterKeyHint = 'done';
-      const add = el('button', 'addBtn', '＋ ならびに いれる');
+      const add = el('button', 'addBtn', '＋ いれる');
       const go = () => { const v = inp.value.trim(); if (!v) { inp.focus(); return; } inp.blur(); this.add({ shape: { kind: 'text', text: v } }); };
       add.addEventListener('click', go);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) go(); });
