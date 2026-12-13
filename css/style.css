@@ -129,6 +129,10 @@ h2 { font-size: clamp(36px, 8vw, 72px); margin: 0; text-shadow: 0 0 18px #fc6; }
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   background: rgba(255, 255, 255, .1); border: 3px solid rgba(255, 255, 255, .2);
 }
+.card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.card.drag { z-index: 5; opacity: .92; box-shadow: 0 8px 22px rgba(0,0,0,.5); transition: none; }
+.card.over { border-color: #7fd8ff; }
+.card.overR { border-right-color: #7fd8ff; }
 .card.on { border-color: #ffd84a; box-shadow: 0 0 14px rgba(255, 216, 74, .6); }
 .card .num { position: absolute; top: 2px; left: 6px; font-size: 14px; opacity: .8; }
 .card .ic { font-size: 40px; }

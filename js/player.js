@@ -260,7 +260,7 @@ export class Player {
     const prev = this.cur, sc = this.show.scenes[seg.k], stream = seg.style === 'stream';
     const tEnd = seg.start + seg.dur;
     const t0 = stream ? tEnd : seg.start;          // 形の動きが始まる時刻（列のときは、全員そろってから）
-    sc.t0 = t0;
+    sc.t0 = t0; sc.fadeIn = stream;
     const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => this.streamPos(i, t, o);
     const o = [0, 0, 0];
     let map;
@@ -328,7 +328,7 @@ export class Player {
         if (t >= te[i]) {                                // もう着いた：形の中の動きに合流
           const b = this.placeIn(sc, map, t0, i, t, o);
           pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2];
-          col[i3] = tc[j * 3]; col[i3 + 1] = tc[j * 3 + 1]; col[i3 + 2] = tc[j * 3 + 2]; bright[i] = b * tw;
+          col[i3] = tc[j * 3]; col[i3 + 1] = tc[j * 3 + 1]; col[i3 + 2] = tc[j * 3 + 2]; bright[i] = seg.style === 'stream' ? 0 : b * tw;   // 列のときは、着いたら消灯
           continue;
         }
         const b = this.motionPos(sc, j, t - t0, o) * tw;
@@ -350,7 +350,7 @@ export class Player {
         pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z;
         const ce = smooth(0.1, 0.9, u);
         for (let a = 0; a < 3; a++) col[i3 + a] = fromCol[i3 + a] + (tc[j * 3 + a] - fromCol[i3 + a]) * ce;
-        bright[i] = fromBright[i] + (b - fromBright[i]) * ce;
+        bright[i] = seg.style === 'stream' ? (1 - smooth(0.05, 0.85, u)) : fromBright[i] + (b - fromBright[i]) * ce;   // 列のときは、減速しながら消えていく
       }
     } else if (seg.type === 'hold') {
       const { sc, map, t0 } = this.cur, tc = sc.pts.col;
@@ -359,7 +359,7 @@ export class Player {
         const b = this.placeIn(sc, map, t0, i, t, o);
         pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2];
         col[i3] = tc[j * 3]; col[i3 + 1] = tc[j * 3 + 1]; col[i3 + 2] = tc[j * 3 + 2];
-        bright[i] = b * (0.93 + 0.07 * Math.sin(t * 3 + phase[i]));
+        bright[i] = b * (0.93 + 0.07 * Math.sin(t * 3 + phase[i])) * (sc.fadeIn ? smooth(0, 2.2, tl) : 1);   // 最初の形は、じわっと点灯
       }
     } else if (seg.type === 'finale') {
       // 形はその場にのこして、星が消えるように1機ずつまたたいて消えていく（少しだけ外へひろがる）

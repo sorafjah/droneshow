@@ -172,7 +172,9 @@ export class Editor {
         renderStrokes(t.getContext('2d'), sh.strokes, 160, true);
         const img = el('img'); img.src = t.toDataURL(); img.alt = 'え'; c.append(img);
       }
+      if (this.cfg.reorder) this.enableDrag(c, i);
       c.addEventListener('click', () => {
+        if (this.justDragged) return;
         this.sel = this.sel === i ? -1 : i;
         this.renderStrip(); this.renderSettings();
       });
@@ -187,6 +189,52 @@ export class Editor {
       mk('うしろへ ▶', () => this.move(i, 1), i === this.st.items.length - 1);
     }
     mk('🗑 けす', () => { this.st.items.splice(i, 1); this.sel = -1; this.save(); this.render(); });
+  }
+
+  // カードをドラッグして順番を入れかえる（タッチは少し長押ししてから。ふつうにスワイプすると、ならびがスクロールする）
+  enableDrag(c, i) {
+    const strip = $('strip');
+    c.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      const sx = e.clientX, sl = strip.scrollLeft, id = e.pointerId, touch = e.pointerType !== 'mouse';
+      let on = false, to = i, timer = null, last = sx;
+      const cards = () => [...strip.querySelectorAll('.card')];
+      const begin = () => {
+        on = true; clearTimeout(timer);
+        try { c.setPointerCapture(id); } catch (err) {}
+        c.classList.add('drag'); if (navigator.vibrate) navigator.vibrate(8);
+      };
+      const place = (x) => {
+        last = x;
+        c.style.transform = `translateX(${x - sx + (strip.scrollLeft - sl)}px) scale(1.08)`;
+        const others = cards().filter((k) => k !== c);
+        to = others.filter((k) => { const r = k.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
+        cards().forEach((k) => k.classList.remove('over'));
+        const o = others[Math.min(to, others.length - 1)];
+        if (o) o.classList.add(to >= others.length ? 'overR' : 'over');
+        const r = strip.getBoundingClientRect();                  // はしにきたら、ならびを自動でスクロール
+        if (x < r.left + 40) strip.scrollLeft -= 10; else if (x > r.right - 40) strip.scrollLeft += 10;
+      };
+      const mv = (ev) => {
+        if (ev.pointerId !== id) return;
+        if (!on) { if (!touch && Math.abs(ev.clientX - sx) > 6) begin(); else if (touch && Math.abs(ev.clientX - sx) > 10) cancel(); }
+        if (on) { ev.preventDefault(); place(ev.clientX); }
+      };
+      const tm = (ev) => { if (on) ev.preventDefault(); };
+      const cancel = () => { clearTimeout(timer); cleanup(); };
+      const cleanup = () => { c.removeEventListener('pointermove', mv); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', cancel); c.removeEventListener('touchmove', tm); };
+      const up = (ev) => {
+        if (ev.pointerId !== id) return;
+        clearTimeout(timer); cleanup();
+        if (!on) return;
+        this.justDragged = true; setTimeout(() => { this.justDragged = false; }, 60);
+        const a = this.st.items, [it] = a.splice(i, 1); a.splice(Math.min(to, a.length), 0, it);
+        this.sel = Math.min(to, a.length - 1); this.save(); this.renderStrip(); this.renderSettings();
+      };
+      c.addEventListener('pointermove', mv); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', cancel);
+      c.addEventListener('touchmove', tm, { passive: false });
+      if (touch) timer = setTimeout(begin, 280);
+    });
   }
 
   move(i, d) {
