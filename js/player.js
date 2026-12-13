@@ -113,7 +113,7 @@ export class Player {
     out[2] = L.z + Math.cos(x * 0.03 + L.ph) * 3;
   }
 
-  // 三々五々：1機ずつ、地上のばらばらの場所から、ばらばらの時刻に飛びたち、まっすぐ行き先へ。行き先の手前でブレーキ
+  // 三々五々：1機ずつ、地上や左右の画面の外のばらばらの場所から、ばらばらの時刻に飛びたち、まっすぐ行き先へ。行き先の手前でブレーキ
   scatterPos(i, t, out) {
     const S = this.sc[i], w = S.w, a = Math.min(S.L, S.dB + SPEED * S.v * (S.td - t));   // 飛びたつまでは、地上の出発点にいる（消灯）
     out[0] = S.tx - w[0] * a; out[1] = S.ty - w[1] * a; out[2] = S.tz - w[2] * a;
@@ -127,10 +127,12 @@ export class Player {
     let end = 0;
     for (let i = 0; i < N; i++) {
       this.motionPos(sc, i, 0, o); map[i] = i;
-      const g = [o[0] * 0.5 + (rng() - 0.5) * 100, 1.5, -70 + rng() * 130];      // 地上の出発点
+      const m = rng(), side = rng() < 0.5 ? -1 : 1;
+      const g = m < 0.5 ? [o[0] * 0.5 + (rng() - 0.5) * 100, 1.5, -70 + rng() * 130]          // 地上の出発点
+        : [side * (135 + rng() * 25), 6 + rng() * 60, -45 + rng() * 85];                      // 左右の画面の外の出発点
       const d = [o[0] - g[0], o[1] - g[1], o[2] - g[2]], L = Math.hypot(...d), w = d.map((x) => x / L);
-      const v = 0.6 + rng() * 0.35;                                           // 速さのちがい
-      const dB = Math.min(dB0 * v, 0.6 * L), tl = 0.3 + rng() * 5.5;          // 飛びたつ時刻（ばらばら）
+      const v = m < 0.5 ? 0.6 + rng() * 0.35 : 0.85 + rng() * 0.4;                // 速さのちがい
+      const dB = Math.min(dB0 * v, 0.6 * L), tl = 0.3 + rng() * 4.8;          // 飛びたつ時刻（ばらばら）
       const tdi = tl + (L - dB) / (SPEED * v);
       this.sc[i] = { tx: o[0], ty: o[1], tz: o[2], w, v, dB, L, tl, td: tdi };
       td[i] = tdi; end = Math.max(end, tdi + BRAKE);

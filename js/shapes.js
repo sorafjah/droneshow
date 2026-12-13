@@ -460,7 +460,7 @@ function makeDrawing(strokes, N) {
 const cache = new Map();
 // ---------- 部品の組み合わせで作る形（「文章でお願い」版で、Claude が組み立てる） ----------
 // { kind:'parts', size:60, turn:[roll,pitch,yaw](度), parts:[
-//   { type:'box',  at:[x,y,z], size:[w,h,d], color:'#ff0000', still:false },
+//   { type:'box',  at:[x,y,z], size:[w,h,d], color:'#ff0000', still:false, w:1 },   w=点の密度(0.1〜5)
 //   { type:'ball', at:[x,y,z], size:[rx,ry,rz] },          … 球・だ円体
 //   { type:'cyl',  at:[x,y,z], size:[r,h], axis:'x'|'y'|'z' } … 円柱
 //   { type:'cone', at:[x,y,z], size:[r,h], dir:1|-1 }      … とんがり（atは底の中心）
@@ -488,7 +488,8 @@ function makeParts(spec, N) {
     else if (q.type === 'cyl') ps = cylinder(x, y, z, num(sz[0], 2, 0.2), num(sz[1], 6, 0.3), ['x', 'y', 'z'].includes(q.axis) ? q.axis : 'y', col, { caps: true });
     else if (q.type === 'cone') ps = cone(x, y, z, num(sz[0], 3, 0.3), num(sz[1], 5, 0.3), col, q.dir === -1 ? -1 : 1);
     else if (q.type === 'tri' && Array.isArray(q.pts) && q.pts.length === 3) { const P = q.pts.map((p) => [num(p && p[0]), num(p && p[1]), num(p && p[2])]); ps = tri(P[0], P[1], P[2], col, 1.5); }
-    if (q.still) ps.forEach((p) => { p.still = true; });
+    const wt = num(q.w, 1, 0.1, 5);                                       // 点の多さ（広い部品ほど点を取りすぎるので、うすくしたいときは小さく）
+    ps.forEach((p) => { p.weight = (p.weight || 1) * wt; if (q.still) p.still = true; });
     parts.push(...ps.filter((p) => p.area > 0));
   }
   if (!parts.length) return null;
