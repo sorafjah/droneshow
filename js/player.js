@@ -107,9 +107,9 @@ export class Player {
     out[2] = L.z + Math.cos(x * 0.03 + L.ph) * 3;
   }
 
-  // 三々五々：1機ずつ、ばらばらの方向（よこ・うえ）から画面の外を出発し、まっすぐ行き先へ。行き先の手前でブレーキ
+  // 三々五々：1機ずつ、地上のばらばらの場所から、ばらばらの時刻に飛びたち、まっすぐ行き先へ。行き先の手前でブレーキ
   scatterPos(i, t, out) {
-    const S = this.sc[i], w = S.w, a = S.dB + SPEED * S.v * (S.td - t);
+    const S = this.sc[i], w = S.w, a = Math.min(S.L, S.dB + SPEED * S.v * (S.td - t));   // 飛びたつまでは、地上の出発点にいる（消灯）
     out[0] = S.tx - w[0] * a; out[1] = S.ty - w[1] * a; out[2] = S.tz - w[2] * a;
   }
 
@@ -121,11 +121,12 @@ export class Player {
     let end = 0;
     for (let i = 0; i < N; i++) {
       this.motionPos(sc, i, 0, o); map[i] = i;
-      const th = (-0.3 + rng() * 3.74), v = 0.8 + rng() * 0.45;     // 出発の向き（よこ〜うえ）と、速さのちがい
-      const u = [Math.cos(th), Math.sin(th) * 0.8, (rng() - 0.5) * 0.7], l = Math.hypot(...u);
-      const w = [-u[0] / l, -u[1] / l, -u[2] / l];                   // 進む向き（出発点から行き先へ）
-      const dB = dB0 * v, tdi = 0.8 + rng() * 5 + 70 / (SPEED * v);  // 画面の外から出るので、遠いほど出発が早い
-      this.sc[i] = { tx: o[0], ty: o[1], tz: o[2], w, v, dB, td: tdi };
+      const g = [o[0] * 0.5 + (rng() - 0.5) * 80, 1.5, -25 + rng() * 70];      // 地上の出発点
+      const d = [o[0] - g[0], o[1] - g[1], o[2] - g[2]], L = Math.hypot(...d), w = d.map((x) => x / L);
+      const v = 0.6 + rng() * 0.35;                                           // 速さのちがい
+      const dB = Math.min(dB0 * v, 0.6 * L), tl = 0.3 + rng() * 5.5;          // 飛びたつ時刻（ばらばら）
+      const tdi = tl + (L - dB) / (SPEED * v);
+      this.sc[i] = { tx: o[0], ty: o[1], tz: o[2], w, v, dB, L, tl, td: tdi };
       td[i] = tdi; end = Math.max(end, tdi + BRAKE);
     }
     return { map, td, dur: end + 0.3 };
@@ -377,7 +378,7 @@ export class Player {
       const { sc, map, t0 } = this.cur, tc = sc.pts.col, { P0, T0, A0, P1, T1, A1, td, te, fromCol, fromBright } = this;
       for (let i = 0; i < N; i++) {
         const j = map[i], i3 = i * 3;
-        if (t < td[i]) { this.oldFn(i, t, o); pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2]; if (seg.style === 'stream') bright[i] = smooth(0, 2.2, t); continue; }  // まだ出発前：前の動きをつづける（列のときは、消灯から じわっと点灯）
+        if (t < td[i]) { this.oldFn(i, t, o); pos[i3] = o[0]; pos[i3 + 1] = o[1]; pos[i3 + 2] = o[2]; if (seg.style === 'stream') bright[i] = this.scatter ? smooth(this.sc[i].tl, this.sc[i].tl + 1.2, t) : smooth(0, 2.2, t); continue; }  // まだ出発前：前の動きをつづける（列のときは、消灯から じわっと点灯）
         const tw = 0.93 + 0.07 * Math.sin(t * 3 + phase[i]);
         if (t >= te[i]) {                                // もう着いた：形の中の動きに合流
           const b = this.placeIn(sc, map, t0, i, t, o);
