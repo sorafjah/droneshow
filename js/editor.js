@@ -7,10 +7,12 @@ export const LEVELS = {
   kantan: { name: '★ かんたん', tabs: ['stamp'], max: 5, music: false, reorder: false, settings: false },
   futsu: { name: '★★ ふつう', tabs: ['stamp', 'text'], max: 6, music: true, reorder: true, settings: false },
   jiyu: { name: '★★★ じゆう', tabs: ['stamp', 'text', 'draw'], max: 8, music: true, reorder: true, settings: true },
+  // てがき：えを1まい かいて ショー。2まいめも かける（いまの ペン か、ほそい ペン）
+  tegaki: { name: '✏️ てがき', tabs: ['draw'], max: 2, music: true, reorder: false, settings: false, pen: true, auto: true, empty: '1まいめの えは ここに ならびます' },
 };
 const TAB_NAMES = { stamp: '⭐ スタンプ', text: '🔤 もじ', draw: '✏️ かく' };
 const COLORS = ['#ff4b4b', '#ff9a3a', '#ffe14a', '#5fe07a', '#4fd8ff', '#4f7bff', '#b06bff', '#ff6fb5', '#ffffff'];
-const STROKE_W = 0.045;
+const STROKE_W = 0.045, THIN_W = 0.02;
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -22,8 +24,20 @@ export class Editor {
     this.draft = { strokes: [], color: COLORS[2] };
     try { for (const k of Object.keys(localStorage)) if (k.startsWith('droneshow.')) localStorage.removeItem(k); } catch (e) {}   // 以前の版が残したデータを消す
     $('backBtn').addEventListener('click', () => this.onBack());
-    $('playBtn').addEventListener('click', () => { if (this.st.items.length) this.onPlay(this.st.items, this.st.music); });
+    $('playBtn').addEventListener('click', () => { const a = this.playItems(); if (a.length) this.onPlay(a, this.st.music); });
   }
+
+  // ショーにするもの（てがきモードは、いま かいている えも ふくめる）
+  drawItem() {
+    const d = this.draft;
+    return { enter: 'auto', motion: 'auto', len: 'normal', shape: { kind: 'draw', strokes: d.strokes.map((s) => ({ ...s, pts: s.pts.map((q) => [+q[0].toFixed(3), +q[1].toFixed(3)]) })) } };
+  }
+  playItems() {
+    const a = this.st.items.slice();
+    if (this.cfg.auto && this.draft.strokes.length) a.push(this.drawItem());
+    return a;
+  }
+  updatePlay() { $('playBtn').disabled = this.playItems().length === 0; }
 
   open(level) {
     this.level = level; this.cfg = LEVELS[level];
@@ -41,7 +55,7 @@ export class Editor {
   // ---------- 表示 ----------
   render() {
     this.renderMusic(); this.renderTabs(); this.renderPanel(); this.renderStrip(); this.renderSettings();
-    $('playBtn').disabled = this.st.items.length === 0;
+    this.updatePlay();
   }
 
   renderMusic() {
@@ -125,16 +139,26 @@ export class Editor {
       colors.append(b);
     }
     const undo = el('button', 'chip', '↩ もどす'), clear = el('button', 'chip', '🗑 ぜんぶけす');
-    const add = el('button', 'addBtn', '＋ いれる');
-    undo.addEventListener('click', () => { d.strokes.pop(); redraw(); });
-    clear.addEventListener('click', () => { d.strokes = []; redraw(); });
+    const add = el('button', 'addBtn', this.cfg.auto ? '＋ 2まいめを かく' : '＋ いれる');
+    const pen = el('div', 'pen');
+    undo.addEventListener('click', () => { d.strokes.pop(); redraw(); this.updatePlay(); refresh(); });
+    clear.addEventListener('click', () => { d.strokes = []; redraw(); this.updatePlay(); refresh(); });
     add.addEventListener('click', () => {
       if (!d.strokes.length) return;
-      this.add({ shape: { kind: 'draw', strokes: d.strokes.map((s) => ({ ...s, pts: s.pts.map((q) => [+q[0].toFixed(3), +q[1].toFixed(3)]) })) } });
+      this.add(this.drawItem());
       d.strokes = [];
     });
-    add.disabled = this.isFull();
-    tools.append(colors, undo, clear, add);
+    const refresh = () => { add.disabled = this.cfg.auto ? this.st.items.length >= 1 || !d.strokes.length : this.isFull(); };
+    refresh();
+    if (this.cfg.pen) {                                   // ペンの ふとさ（いまの ふとさ / ほそい）
+      pen.append(el('span', 'label', 'ふとさ'));
+      for (const [id, label] of [['normal', 'ふつう'], ['thin', 'ほそい']]) {
+        const b = el('button', 'chip' + ((d.thin ? 'thin' : 'normal') === id ? ' on' : ''), label);
+        b.addEventListener('click', () => { d.thin = id === 'thin'; pen.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === b)); });
+        pen.append(b);
+      }
+      tools.append(colors, pen, undo, clear, add);
+    } else tools.append(colors, undo, clear, add);
     wrap.append(pad, tools);
     p.append(wrap);
 
@@ -142,7 +166,7 @@ export class Editor {
     const pt = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
     cv.addEventListener('pointerdown', (e) => {
       e.preventDefault(); cv.setPointerCapture(e.pointerId);
-      cur = { color: d.color, w: STROKE_W, pts: [pt(e)] }; d.strokes.push(cur); redraw();
+      cur = { color: d.color, w: d.thin ? THIN_W : STROKE_W, pts: [pt(e)] }; d.strokes.push(cur); redraw(); this.updatePlay(); refresh();
     });
     cv.addEventListener('pointermove', (e) => {
       if (!cur) return;
@@ -159,7 +183,7 @@ export class Editor {
   // ---------- ならび ----------
   renderStrip() {
     const s = $('strip'); s.innerHTML = '';
-    if (!this.st.items.length) s.append(el('div', 'empty', '⬆ えらんだ ものが ここに ならびます'));
+    if (!this.st.items.length) s.append(el('div', 'empty', this.cfg.empty || '⬆ えらんだ ものが ここに ならびます'));
     this.st.items.forEach((it, i) => {
       if (i) s.append(el('span', 'arrow', '▶'));
       const c = el('button', 'card' + (this.sel === i ? ' on' : ''));

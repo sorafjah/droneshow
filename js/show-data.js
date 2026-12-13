@@ -54,7 +54,7 @@ export function toShow(items, music, opening) {
   const per = Math.min(15, Math.max(3, (target - fixed) / mulSum));
   scenes.forEach((s) => { s.hold = s.fixedHold || Math.max(2.5, per * s.mul); });
   const m = music && music !== 'random' ? music : MUSIC[Math.floor(Math.random() * MUSIC.length)].id;
-  return { version: 1, music: m, scenes, opening: opening || 'lines' };   // opening: 'lines'(列で) | 'scatter'(三々五々)
+  return { version: 1, music: m, scenes, opening: opening || 'scatter' };   // opening: 'scatter'(三々五々) | 'lines'(列で)
 }
 
 export const DEMO_ITEMS = [
