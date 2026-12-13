@@ -19,10 +19,16 @@ export class Player {
     this.clock = 0; this.time = 0;
     this.cur = null; this.seg = null;
 
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.setClearColor(0x000000, 0);
-    this.scene = new THREE.Scene();
+    r.setClearColor(0x04060f, 1);
+    // 夜空は画面の後ろの絵ではなく、描画の中に入れる（光のまわりが黒くぬけないように）
+    const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256;
+    const sg = sky.getContext('2d'), gr = sg.createLinearGradient(0, 0, 0, 256);
+    for (const [o, c] of window.__SKY || [[0, '#04060f'], [0.7, '#0c1230'], [1, '#1a2142']]) gr.addColorStop(o, c);
+    sg.fillStyle = gr; sg.fillRect(0, 0, 4, 256);
+    this.skyTex = new THREE.CanvasTexture(sky); this.skyTex.colorSpace = THREE.SRGBColorSpace;
+    this.scene = new THREE.Scene(); this.scene.background = this.skyTex;
     this.camera = new THREE.PerspectiveCamera(50, 1, 1, 4000);
     this.buildWorld();
     this.buildDrones();
@@ -121,7 +127,7 @@ export class Player {
     let end = 0;
     for (let i = 0; i < N; i++) {
       this.motionPos(sc, i, 0, o); map[i] = i;
-      const g = [o[0] * 0.5 + (rng() - 0.5) * 80, 1.5, -25 + rng() * 70];      // 地上の出発点
+      const g = [o[0] * 0.5 + (rng() - 0.5) * 100, 1.5, -70 + rng() * 130];      // 地上の出発点
       const d = [o[0] - g[0], o[1] - g[1], o[2] - g[2]], L = Math.hypot(...d), w = d.map((x) => x / L);
       const v = 0.6 + rng() * 0.35;                                           // 速さのちがい
       const dB = Math.min(dB0 * v, 0.6 * L), tl = 0.3 + rng() * 5.5;          // 飛びたつ時刻（ばらばら）
@@ -417,17 +423,15 @@ export class Player {
         bright[i] = b * (0.93 + 0.07 * Math.sin(t * 3 + phase[i]));
       }
     } else if (seg.type === 'finale') {
-      // 形はその場にのこして、星が消えるように1機ずつまたたいて消えていく（少しだけ外へひろがる）
+      // 形はその場にのこして、1機ずつ ゆっくりフェードアウト（少しだけ外へひろがる）
       const { sc, map, t0 } = this.cur, e = smooth(0, 1, tl / seg.dur);
       for (let i = 0; i < N; i++) {
         const i3 = i * 3;
         const b = this.placeIn(sc, map, t0, i, t, o);
         const dx = o[0] - CENTER.x, dy = o[1] - CENTER.y, dz = o[2] - CENTER.z, len = Math.hypot(dx, dy, dz) || 1, dr = e * 3.5;
         pos[i3] = o[0] + (dx / len) * dr; pos[i3 + 1] = o[1] + (dy / len) * dr + e * 2.5; pos[i3 + 2] = o[2] + (dz / len) * dr;
-        const off = 0.7 + rnd[i] * (seg.dur - 1.9);                 // この時刻に消える
-        const k = smooth(off - 1.3, off, tl);
-        const blink = 1 - 0.55 * k * (0.5 + 0.5 * Math.sin(t * 13 + phase[i] * 5));
-        bright[i] = b * (0.93 + 0.07 * Math.sin(t * 3 + phase[i])) * (1 - k) * blink;
+        const k = smooth(rnd[i] * (seg.dur - 3.4), rnd[i] * (seg.dur - 3.4) + 2.8, tl);   // 1機ずつ、時間をずらして ゆっくり消えていく
+        bright[i] = b * (0.93 + 0.07 * Math.sin(t * 3 + phase[i])) * (1 - k);
       }
     }
     this.geo.attributes.position.needsUpdate = true;
