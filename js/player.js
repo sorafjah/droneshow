@@ -107,6 +107,30 @@ export class Player {
     out[2] = L.z + Math.cos(x * 0.03 + L.ph) * 3;
   }
 
+  // 三々五々：1機ずつ、ばらばらの方向（よこ・うえ）から画面の外を出発し、まっすぐ行き先へ。行き先の手前でブレーキ
+  scatterPos(i, t, out) {
+    const S = this.sc[i], w = S.w, a = S.dB + SPEED * S.v * (S.td - t);
+    out[0] = S.tx - w[0] * a; out[1] = S.ty - w[1] * a; out[2] = S.tz - w[2] * a;
+  }
+
+  planScatter(sc) {
+    sc.t0 = 0;
+    const o = [0, 0, 0], rng = mulberry32(57);
+    this.sc = new Array(N);
+    const map = new Int32Array(N), td = new Float32Array(N), dB0 = 0.55 * SPEED * BRAKE;
+    let end = 0;
+    for (let i = 0; i < N; i++) {
+      this.motionPos(sc, i, 0, o); map[i] = i;
+      const th = (-0.3 + rng() * 3.74), v = 0.8 + rng() * 0.45;     // 出発の向き（よこ〜うえ）と、速さのちがい
+      const u = [Math.cos(th), Math.sin(th) * 0.8, (rng() - 0.5) * 0.7], l = Math.hypot(...u);
+      const w = [-u[0] / l, -u[1] / l, -u[2] / l];                   // 進む向き（出発点から行き先へ）
+      const dB = dB0 * v, tdi = 0.8 + rng() * 5 + 70 / (SPEED * v);  // 画面の外から出るので、遠いほど出発が早い
+      this.sc[i] = { tx: o[0], ty: o[1], tz: o[2], w, v, dB, td: tdi };
+      td[i] = tdi; end = Math.max(end, tdi + BRAKE);
+    }
+    return { map, td, dur: end + 0.3 };
+  }
+
   // 最初の形に合わせて、列の割り当てと「どこで減速を始めるか」を決める
   // 形を下から40機ずつの「段」に分け、1本の列が1段になる。段の中は、先頭が進行方向のいちばん先へ。
   planStream(sc) {
@@ -159,7 +183,8 @@ export class Player {
   // ---------- ショーの準備 ----------
   load(show) {
     const scenes = show.scenes.map((s) => ({ ...s, pts: makeShape(s.shape, N) }));
-    this.plan = this.planStream(scenes[0]);
+    this.scatter = show.opening === 'scatter';
+    this.plan = this.scatter ? this.planScatter(scenes[0]) : this.planStream(scenes[0]);
     const segs = []; let t = 0;
     scenes.forEach((s, k) => {
       const d = k === 0 ? this.plan.dur : TIMING.enter;
@@ -290,7 +315,7 @@ export class Player {
     const tEnd = seg.start + seg.dur;
     const t0 = stream ? tEnd : seg.start;          // 形の動きが始まる時刻（列のときは、全員そろってから）
     sc.t0 = t0; sc.lead = stream ? 0 : seg.dur;
-    const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => this.streamPos(i, t, o);
+    const oldFn = prev ? (i, t, o) => this.placeIn(prev.sc, prev.map, prev.t0, i, t, o) : (i, t, o) => (this.scatter ? this.scatterPos(i, t, o) : this.streamPos(i, t, o));
     const o = [0, 0, 0];
     let map;
     if (stream) {

@@ -37,7 +37,7 @@ export const LENS = [
 export const TIMING = { firstEnter: 8.7, enter: 3.4, finale: 6 };   // firstEnter は目安（実際は形に合わせて決まる）
 
 // 編集した内容から、再生用のデータを作る
-export function toShow(items, music) {
+export function toShow(items, music, opening) {
   const autoEnter = ['fly', 'wind', 'spiral'];
   const scenes = items.map((it, i) => ({
     shape: it.shape,
@@ -54,7 +54,7 @@ export function toShow(items, music) {
   const per = Math.min(15, Math.max(3, (target - fixed) / mulSum));
   scenes.forEach((s) => { s.hold = s.fixedHold || Math.max(2.5, per * s.mul); });
   const m = music && music !== 'random' ? music : MUSIC[Math.floor(Math.random() * MUSIC.length)].id;
-  return { version: 1, music: m, scenes };
+  return { version: 1, music: m, scenes, opening: opening || 'lines' };   // opening: 'lines'(列で) | 'scatter'(三々五々)
 }
 
 export const DEMO_ITEMS = [
