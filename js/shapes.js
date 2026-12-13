@@ -148,6 +148,18 @@ function revolve(cx, cy, cz, h, radiusFn, color, weight = 1) {
   } }];
 }
 
+// 部品ぜんたいを回す（roll: 長い軸まわり, pitch: 機首の上げ下げ, yaw: 左右の向き）
+function turn(parts, roll, pitch, yaw) {
+  const cr = Math.cos(roll), sr = Math.sin(roll), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  return parts.map((p) => ({ ...p, sample(r) {
+    const s = p.sample(r); let [x, y, z] = s;
+    [y, z] = [y * cr - z * sr, y * sr + z * cr];
+    [x, y] = [x * cp - y * sp, x * sp + y * cp];
+    [x, z] = [x * cy + z * sy, -x * sy + z * cy];
+    return [x, y, z, s[3], s[4], s[5]];
+  } }));
+}
+
 function fromParts(parts, N, size, seed) {
   const rng = mulberry32(seed);
   const M = N * 7;
@@ -240,14 +252,17 @@ const STAMP_DEFS = {
 
   plane: { label: 'ひこうき', icon: '✈️', motion: 'bank', make(N) {
     const white = hex(0xf2f6ff), blue = hex(0x5ab8ff), red = hex(0xff4b4b);
-    return fromParts([
+    // つばさは うしろに ななめ（後退翼）。ななめ前から、少し見上げる向きにして、つばさが よく見えるようにする
+    const wing = (sz) => quad([4, -0.6, 0], [-4, -0.6, 0], [-11, -0.6, sz * 21], (x, y, z) => (Math.abs(z) > 17 ? red : blue), 1.6);
+    const tailWing = (sz) => quad([-15, 0.6, 0], [-19.5, 0.6, 0], [-21, 0.6, sz * 7.5], blue, 1.4);
+    return fromParts(turn([
       ...ellipsoid(0, 0, 0, 20, 3.4, 3.4, white),
       ...ellipsoid(13, 1.8, 0, 4.2, 1.9, 2.4, hex(0x7fe3ff), 2),
-      ...box(-1, -0.6, 0, 7, 0.7, 40, (x, y, z) => (Math.abs(z) > 18 ? red : blue)),
-      ...box(-17, 0.6, 0, 3.6, 0.5, 13, blue),
-      ...quad([-15.5, 2.5, 0], [-19.5, 2.5, 0], [-18.5, 10, 0], red),
-      ...sphere(-1, -0.6, 20.5, 0.9, hex(0x5cff7a), 5), ...sphere(-1, -0.6, -20.5, 0.9, hex(0xff4b4b), 5),
-    ], N, 64, 21);
+      ...wing(1), ...wing(-1), ...tailWing(1), ...tailWing(-1),
+      ...quad([-14.5, 2.5, 0], [-19.5, 2.5, 0], [-20.5, 11, 0], red, 1.4),
+      ...ellipsoid(-2, -3.2, 7, 3, 1.3, 1.3, hex(0xb8c4d8)), ...ellipsoid(-2, -3.2, -7, 3, 1.3, 1.3, hex(0xb8c4d8)),
+      ...sphere(-11, -0.6, 21, 0.9, hex(0x5cff7a), 5), ...sphere(-11, -0.6, -21, 0.9, hex(0xff4b4b), 5),
+    ], -0.42, 0.22, 0.62), N, 64, 21);
   } },
 
   cat: { label: 'ねこ', icon: '🐱', motion: 'swing', make(N) {

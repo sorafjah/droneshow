@@ -219,7 +219,7 @@ export class Player {
     switch (sc.motion) {
       case 'spin': rotY(0.5 * (tm + 1.5 * (Math.exp(-tm / 1.5) - 1))); break;   // 回りはじめはゆっくり
       case 'swing': rotY(Math.sin(tm * 0.8) * 0.5 * ramp); break;
-      case 'bank': rotZ(Math.sin(tm * 0.9) * 0.22 * ramp); rotY(Math.sin(tm * 0.45) * 0.9 * ramp); y += Math.sin(tm * 0.9) * 2 * ramp; break;
+      case 'bank': rotZ(Math.sin(tm * 0.9) * 0.22 * ramp); rotY(Math.sin(tm * 0.45) * 0.35 * ramp); y += Math.sin(tm * 0.9) * 2 * ramp; break;
       case 'swim': z += Math.sin(tm * 3 - x * 0.15) * (x < 0 ? -x * 0.08 : 0) * ramp; rotY(Math.sin(tm * 0.6) * 0.45 * ramp); break;
       case 'beat': { // ゆっくり2拍に1回
         const ph = ((tm + (sc.t0 || 0)) / this.music.spb / 2) % 1;   // ショー開始からの時間だけで決める（先の位置を前もって計算しても、ずれない）
