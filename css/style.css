@@ -1,0 +1,43 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: linear-gradient(to top, #1a2142 0%, #0c1230 30%, #04060f 100%);
+  color: #fff;
+  font-family: 'BIZ UDPGothic', 'Hiragino Kaku Gothic ProN', sans-serif;
+  font-weight: 700;
+  touch-action: manipulation;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+.overlay {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; text-align: center; padding: 24px;
+  background: rgba(3, 5, 14, 0.45);
+  transition: opacity .6s;
+}
+.overlay h1 { font-size: clamp(40px, 9vw, 84px); margin: 0; letter-spacing: .08em;
+  text-shadow: 0 0 18px #6cf, 0 0 40px #39f; }
+.overlay h2 { font-size: clamp(36px, 8vw, 72px); margin: 0; text-shadow: 0 0 18px #fc6; }
+.sub { margin: 0; font-size: 22px; opacity: .8; }
+.note { margin: 0; font-size: 18px; opacity: .7; }
+
+button { font-family: inherit; font-weight: 700; cursor: pointer; border: none; touch-action: manipulation; }
+.big {
+  min-width: 240px; min-height: 76px; padding: 12px 36px;
+  font-size: 32px; border-radius: 40px; color: #10203a;
+  background: linear-gradient(#bff0ff, #6ccfff);
+  box-shadow: 0 0 24px rgba(108, 207, 255, .7);
+}
+.big:disabled { opacity: .5; box-shadow: none; }
+.big:active { transform: scale(.96); }
+
+.corner {
+  position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+  min-width: 44px; min-height: 48px; padding: 8px 18px;
+  font-size: 20px; border-radius: 24px; color: #fff;
+  background: rgba(255, 255, 255, .14); border: 2px solid rgba(255, 255, 255, .35);
+}
+.hidden { display: none !important; }
