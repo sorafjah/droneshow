@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="光るドローン1000機で、じぶんだけのドローンショーをつくろう。スタンプ・文字・おえかきで形をえらび、BGMにあわせて夜空にえがきます。">
 <title>ドローンショー</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/biz-udpgothic@5/700.css">
 <link rel="stylesheet" href="css/style.css">
@@ -14,18 +15,47 @@
 <body>
 <canvas id="c"></canvas>
 
-<div id="title" class="overlay">
+<!-- はじめの画面 -->
+<section id="home" class="screen overlay">
   <h1>ドローンショー</h1>
-  <p class="sub">しさくばん</p>
-  <button id="startBtn" class="big" disabled>じゅんび中…</button>
-  <p class="note">🔊 音が出ます</p>
-</div>
+  <p class="sub">ひかる ドローンで よぞらに えを かこう</p>
+  <div class="levels">
+    <button class="level" data-level="kantan"><span class="stars">★</span><b>かんたん</b><small>スタンプを えらぶだけ</small></button>
+    <button class="level" data-level="futsu"><span class="stars">★★</span><b>ふつう</b><small>もじも いれられる</small></button>
+    <button class="level" data-level="jiyu"><span class="stars">★★★</span><b>じゆう</b><small>じぶんで かける</small></button>
+  </div>
+  <button id="demoBtn" class="ghost">▶ みほんを みる</button>
+  <p class="note">🔊 おとが でます</p>
+</section>
+
+<!-- つくる画面 -->
+<section id="editor" class="screen hidden">
+  <header class="bar">
+    <button id="backBtn" class="ghost small">← もどる</button>
+    <div id="levelName" class="levelName"></div>
+    <button id="playBtn" class="go">▶ ショー</button>
+  </header>
+  <div id="musicRow" class="row"></div>
+  <div id="tabs" class="tabs"></div>
+  <div id="panel" class="panel"></div>
+  <div id="settings" class="settings hidden"></div>
+  <div class="stripWrap">
+    <div id="strip" class="strip"></div>
+    <div id="stripTools" class="stripTools"></div>
+  </div>
+</section>
+
+<div id="loading" class="overlay hidden"><p class="loadingText">じゅんび中…</p></div>
 
 <button id="quitBtn" class="corner hidden" aria-label="やめる">✕ やめる</button>
 
 <div id="end" class="overlay hidden">
   <h2>おしまい</h2>
-  <button id="againBtn" class="big">▶ もういちど</button>
+  <div class="endBtns">
+    <button id="againBtn" class="big">▶ もういちど</button>
+    <button id="editBtn" class="big alt">✎ なおす</button>
+    <button id="homeBtn" class="ghost">はじめに もどる</button>
+  </div>
 </div>
 
 <script type="module" src="js/main.js"></script>
